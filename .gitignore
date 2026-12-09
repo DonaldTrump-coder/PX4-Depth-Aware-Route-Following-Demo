@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Runtime route state and logs
+web/route.json
+*.log
+
+# Local build and editor files
+build/
+.vscode/
+.idea/

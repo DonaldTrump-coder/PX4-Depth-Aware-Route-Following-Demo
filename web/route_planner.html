@@ -1,0 +1,264 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PX4 航线与深度点云</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --ink: #202a2d;
+      --muted: #687579;
+      --line: #d9e0df;
+      --paper: #f4f6f5;
+      --panel: #fff;
+      --green: #187d69;
+      --red: #c84f42;
+      --amber: #b87516;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font: 14px/1.45 system-ui, "Segoe UI", sans-serif;
+    }
+    header {
+      height: 58px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 22px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--line);
+    }
+    header strong { font-size: 16px; font-weight: 650; }
+    header span { color: var(--muted); font-size: 12px; }
+    main {
+      max-width: 1600px;
+      margin: 0 auto;
+      padding: 16px;
+    }
+    .views {
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(320px, .8fr);
+      gap: 14px;
+    }
+    .view {
+      min-width: 0;
+      overflow: hidden;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 5px;
+    }
+    .view-head {
+      min-height: 46px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--line);
+    }
+    .view-head strong { font-size: 13px; }
+    .view-head small { color: var(--muted); font-size: 12px; text-align: right; }
+    canvas {
+      display: block;
+      width: 100%;
+      height: min(65vh, 650px);
+      min-height: 380px;
+    }
+    #map { cursor: crosshair; touch-action: manipulation; }
+    #cloud { background: #fbfcfb; }
+    .live-views {
+      display: grid;
+      grid-template-rows: minmax(220px, 1fr) minmax(220px, 1fr);
+      height: min(65vh, 650px);
+      min-height: 520px;
+    }
+    .live-view { min-height: 0; display: flex; flex-direction: column; }
+    .live-view + .live-view { border-top: 1px solid var(--line); }
+    .live-view .view-head { min-height: 40px; padding: 7px 12px; }
+    .live-view canvas { flex: 1; width: 100%; height: auto; min-height: 0; }
+    .controls {
+      display: grid;
+      grid-template-columns: minmax(230px, .8fr) minmax(230px, 1fr) minmax(320px, 1.4fr);
+      gap: 14px;
+      margin-top: 14px;
+      padding: 14px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 5px;
+    }
+    .control-group { min-width: 0; }
+    .control-group + .control-group {
+      padding-left: 14px;
+      border-left: 1px solid var(--line);
+    }
+    h2 { margin: 0 0 10px; font-size: 13px; }
+    .mode-list, .actions { display: flex; flex-wrap: wrap; gap: 7px; }
+    button {
+      min-height: 36px;
+      padding: 6px 10px;
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      background: #fff;
+      color: var(--ink);
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled) { background: #f3f7f5; }
+    button.active {
+      border-color: var(--green);
+      box-shadow: inset 3px 0 var(--green);
+      background: #f0f8f5;
+    }
+    button.primary {
+      border-color: var(--green);
+      background: var(--green);
+      color: #fff;
+      font-weight: 600;
+    }
+    button.primary:hover:not(:disabled) { background: #126956; }
+    button.takeoff {
+      border-color: #a93830;
+      background: #b94036;
+      color: #fff;
+      font-weight: 650;
+    }
+    button:disabled { cursor: default; opacity: .48; }
+    .coords {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 7px 18px;
+      margin: 0;
+    }
+    .coords div { display: flex; justify-content: space-between; gap: 10px; }
+    .coords dt { color: var(--muted); }
+    .coords dd { margin: 0; font-variant-numeric: tabular-nums; }
+    #status, #flight-status {
+      min-height: 20px;
+      margin: 9px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+    #status.warning, #flight-status.warning { color: #8b570d; }
+    #flight-status.error { color: #a93830; }
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px 14px;
+      margin-top: 8px;
+      color: var(--muted);
+      font-size: 11px;
+    }
+    .key { display: inline-flex; align-items: center; gap: 6px; }
+    .swatch { width: 11px; height: 11px; border-radius: 2px; background: #596365; }
+    .swatch.route { height: 3px; border-radius: 0; background: var(--green); }
+    .swatch.track { height: 3px; border-radius: 0; background: #2878b8; } /* <-- MODIFIED */
+    .swatch.cloud { border-radius: 50%; background: #188fc2; }
+    .swatch.zone { background: #f8e4c3; border: 1px solid var(--amber); }
+    .muted { color: var(--muted); font-size: 12px; }
+    @media (max-width: 900px) {
+      .views { grid-template-columns: 1fr; }
+      canvas { height: 55vh; min-height: 320px; }
+      .live-views { height: 620px; min-height: 0; grid-template-rows: 1fr 1fr; }
+      .controls { grid-template-columns: 1fr 1fr; }
+      .control-group:last-child { grid-column: 1 / -1; }
+      .control-group:nth-child(2) { padding-left: 14px; border-left: 1px solid var(--line); }
+      .control-group:last-child { padding: 12px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+    }
+    @media (max-width: 560px) {
+      header { height: auto; min-height: 56px; padding: 8px 12px; gap: 8px; }
+      header span { max-width: 48%; text-align: right; }
+      main { padding: 9px; }
+      .views { gap: 9px; }
+      canvas { height: 48vh; min-height: 280px; }
+      .live-views { height: 560px; }
+      .controls { grid-template-columns: 1fr; gap: 12px; padding: 12px; }
+      .control-group + .control-group,
+      .control-group:nth-child(2) {
+        grid-column: auto;
+        padding: 12px 0 0;
+        border-left: 0;
+        border-top: 1px solid var(--line);
+      }
+      .coords { grid-template-columns: 1fr; }
+      .view-head { align-items: flex-start; flex-direction: column; gap: 2px; }
+      .view-head small { text-align: left; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <strong>PX4 航线与深度点云</strong>
+    <span id="connection">正在连接飞行数据…</span>
+  </header>
+  <main>
+    <div class="views">
+      <section class="view">
+        <div class="view-head">
+          <strong>Gazebo 场景俯视图</strong>
+          <small id="map-source">正在读取场景地图…</small>
+        </div>
+        <canvas id="map" aria-label="Gazebo 墙体场景与航线"></canvas>
+      </section>
+      <section class="view live-views">
+        <div class="live-view">
+          <div class="view-head">
+            <strong>实时深度图</strong>
+            <small id="depth-status">等待完整深度帧</small>
+          </div>
+          <canvas id="depth-image" aria-label="实时彩色深度图"></canvas>
+        </div>
+        <div class="live-view">
+          <div class="view-head">
+            <strong>点云俯视投影</strong>
+            <small id="cloud-status">等待 ROS 2 点云帧</small>
+          </div>
+          <canvas id="cloud" aria-label="相机坐标系下的实时点云俯视投影"></canvas>
+        </div>
+      </section>
+    </div>
+    <section class="controls">
+      <div class="control-group">
+        <h2>航点工具</h2>
+        <div class="mode-list">
+          <button class="mode active" data-mode="goal">设置终点</button> <!-- <-- MODIFIED -->
+          <button class="mode" data-mode="waypoint">添加中间点</button>
+          <button id="undo">撤销中间点</button>
+          <button id="clear">清空中间点</button>
+          <button id="reset">清空航线点</button> <!-- <-- MODIFIED -->
+          <button id="export">导出 JSON</button>
+        </div>
+      </div>
+      <div class="control-group">
+        <h2>航线</h2>
+        <dl class="coords">
+          <div><dt>起点</dt><dd id="start-coord">未设置</dd></div>
+          <div><dt>终点</dt><dd id="goal-coord">未设置</dd></div>
+          <div><dt>中间点</dt><dd id="waypoint-count">0</dd></div>
+          <div><dt>路线长度</dt><dd id="route-length">-</dd></div>
+        </dl>
+        <div class="legend">
+          <span class="key"><i class="swatch"></i>墙体</span>
+          <span class="key"><i class="swatch route"></i>直线航段</span>
+          <span class="key"><i class="swatch track"></i>本次飞行轨迹</span> <!-- <-- MODIFIED -->
+          <span class="key"><i class="swatch zone"></i>障碍停止区域</span>
+          <span class="key"><i class="swatch cloud"></i>点云</span>
+        </div>
+        <p id="status">起点由 PX4 实时位置确定；读取地图后设置终点和中间航点。</p> <!-- <-- MODIFIED -->
+      </div>
+      <div class="control-group">
+        <h2>飞行控制</h2>
+        <div class="actions">
+          <button id="confirm" class="primary">确认并锁定航线</button>
+          <button id="takeoff" class="takeoff" disabled>起飞并执行航线</button>
+        </div>
+        <p id="flight-status">未启动。确认航线后将锁定点位；起飞后本次会话不能修改航线。</p>
+      </div>
+    </section>
+  </main>
+  <script src="/web/route-planner.js"></script>
+</body>
+</html>
